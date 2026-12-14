@@ -27,9 +27,36 @@ func mergeStringStats(primary map[string]string, fallbacks ...map[string]string)
 	return out
 }
 
+func translateTeamStatLabels(stats map[string]string) map[string]string {
+	labels := gameTableHeaderMap("team_stats")
+	out := make(map[string]string, len(stats))
+	for key, value := range stats {
+		if translated, ok := labels[key]; ok && strings.TrimSpace(translated) != "" {
+			key = translated
+		}
+		if strings.TrimSpace(out[key]) == "" {
+			out[key] = value
+		}
+	}
+	return out
+}
+
 func mergePlayerStatRows(primary []TableRow, fallbacks ...[]TableRow) []TableRow {
-	out := cloneTableRows(primary)
-	index := indexTableRows(out)
+	out := make([]TableRow, 0, len(primary))
+	index := map[string]int{}
+	for _, row := range primary {
+		match := findTableRowIndex(index, row)
+		if match >= 0 {
+			fillTableRow(&out[match], row)
+			continue
+		}
+		cloned := NewTableRow()
+		for _, key := range row.Keys() {
+			cloned.Set(key, row.Get(key))
+		}
+		out = append(out, cloned)
+		index = indexTableRows(out)
+	}
 
 	for fallbackIdx, fallback := range fallbacks {
 		appendUnmatched := fallbackIdx == 0 || len(out) == 0
@@ -48,18 +75,6 @@ func mergePlayerStatRows(primary []TableRow, fallbacks ...[]TableRow) []TableRow
 	}
 	if out == nil {
 		return []TableRow{}
-	}
-	return out
-}
-
-func cloneTableRows(rows []TableRow) []TableRow {
-	out := make([]TableRow, 0, len(rows))
-	for _, row := range rows {
-		next := NewTableRow()
-		for _, key := range row.Keys() {
-			next.Set(key, row.Get(key))
-		}
-		out = append(out, next)
 	}
 	return out
 }
@@ -97,12 +112,14 @@ func findTableRowIndex(index map[string]int, row TableRow) int {
 }
 
 func tableRowMatchKeys(row TableRow) []string {
-	name := row.Get(fieldLabel("player"))
-	if name == "" {
-		name = row.Get("PLAYER")
-	}
-	if name == "" {
-		name = row.Get("Player")
+	// Player columns use table-specific translations (usually "Nombre"),
+	// while the generic field label is "Jugador". Check both forms so rows
+	// from different providers merge into one player record.
+	name := ""
+	for _, key := range []string{fieldLabel("player"), "Nombre", "PLAYER", "Player"} {
+		if name = strings.TrimSpace(row.Get(key)); name != "" {
+			break
+		}
 	}
 	if name == "" {
 		return nil

@@ -618,6 +618,10 @@ func seasonGameLinkFromMainGamesRow(row map[string]interface{}) (GameLink, bool)
 	if gameType == "" {
 		return GameLink{}, false
 	}
+	status := "scheduled"
+	if strings.TrimSpace(convertValueToString(row["game_outcome"])) != "" {
+		status = "final"
+	}
 
 	return GameLink{
 		Title:    fmt.Sprintf("Miami Dolphins vs %s", oppName),
@@ -629,7 +633,7 @@ func seasonGameLinkFromMainGamesRow(row map[string]interface{}) (GameLink, bool)
 		Stage:    seasonGameStage(week, gameType),
 		Week:     week,
 		GameType: gameType,
-		Status:   "final",
+		Status:   status,
 	}, true
 }
 

@@ -309,3 +309,17 @@ func rivalTestTeam(id, name string, score int) boxscore.ScoreboxTeam {
 		Score: score,
 	}
 }
+
+func TestRivalIndexDoesNotCountUpcomingGameAsTie(t *testing.T) {
+	env := rivalTestGame("202610250nyj", "Sunday Oct 25, 2026", "7",
+		boxscore.ScoreboxTeam{Name: &boxscore.LinkContent{Content: "Miami Dolphins", Link: "/teams/mia/2026.htm"}},
+		boxscore.ScoreboxTeam{Name: &boxscore.LinkContent{Content: "New York Jets", Link: "/teams/nyj/2026.htm"}},
+	)
+	if _, _, ok := NewRivalIndexBuilder(t.TempDir()).summarizeGame(env); ok {
+		t.Fatal("upcoming game counted as a result")
+	}
+	env.Data.Linescore = &boxscore.Linescore{}
+	if _, _, ok := NewRivalIndexBuilder(t.TempDir()).summarizeGame(env); !ok {
+		t.Fatal("completed scoreless tie omitted")
+	}
+}

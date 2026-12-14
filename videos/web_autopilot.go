@@ -2,6 +2,7 @@ package videos
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"log"
 	"net/http"
@@ -26,12 +27,23 @@ type webAutopilotStepResponse struct {
 	Candidates   []Candidate `json:"candidates,omitempty"`
 }
 
+type webAutopilotStepRequest struct {
+	GameID string `json:"game_id"`
+}
+
 func (s *WebServer) handleAutopilotStep(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		writeMethodNotAllowed(w)
 		return
 	}
-	resp, err := s.runAutopilotStep(r.Context())
+	var req webAutopilotStepRequest
+	if r.Body != nil && r.ContentLength != 0 {
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			writeJSONError(w, http.StatusBadRequest, fmt.Errorf("decode autopilot step request: %w", err))
+			return
+		}
+	}
+	resp, err := s.runAutopilotStep(r.Context(), req.GameID)
 	if err != nil {
 		writeJSONError(w, http.StatusBadGateway, err)
 		return
@@ -39,7 +51,7 @@ func (s *WebServer) handleAutopilotStep(w http.ResponseWriter, r *http.Request) 
 	writeJSON(w, http.StatusOK, resp)
 }
 
-func (s *WebServer) runAutopilotStep(ctx context.Context) (webAutopilotStepResponse, error) {
+func (s *WebServer) runAutopilotStep(ctx context.Context, cursorGameID string) (webAutopilotStepResponse, error) {
 	games, cf, err := s.loadState()
 	if err != nil {
 		return webAutopilotStepResponse{}, err
@@ -48,55 +60,98 @@ func (s *WebServer) runAutopilotStep(ctx context.Context) (webAutopilotStepRespo
 		cf.Items = map[string]*CacheItem{}
 	}
 	sortAutopilotGamesByDate(games)
+	if cursorGameID != "" {
+		cursorFound := false
+		for _, game := range games {
+			if game.GameID == cursorGameID {
+				cursorFound = true
+				break
+			}
+		}
+		if !cursorFound {
+			return webAutopilotStepResponse{}, fmt.Errorf("autopilot cursor game %s not found in selected range", cursorGameID)
+		}
+		for _, game := range games {
+			if game.GameID != cursorGameID {
+				continue
+			}
+			resp, needsSearch, err := s.runAutopilotStepForGame(ctx, game, cf)
+			if err != nil {
+				return webAutopilotStepResponse{}, err
+			}
+			if needsSearch {
+				return s.runAutopilotSearchForGame(ctx, game, collectUsedVideoIDs(cf), resp.Removed)
+			}
+			return resp, nil
+		}
+	}
 	usedVideoIDs := collectUsedVideoIDs(cf)
 	for _, game := range games {
-		if isAutopilotFutureGame(game, s.now()) {
-			out := s.webGameFromCache(game, cf)
-			return webAutopilotStepResponse{
-				Action:     "done",
-				StopReason: "future_game",
-				Message:    fmt.Sprintf("Autopilot stopped at future game %s: %s @ %s.", gameDateISO(game), game.AwayTeam, game.HomeTeam),
-				Game:       &out,
-			}, nil
+		resp, needsSearch, err := s.runAutopilotStepForGame(ctx, game, cf)
+		if err != nil {
+			return webAutopilotStepResponse{}, err
 		}
-		item := cf.Items[game.GameID]
-		removed := 0
-		if s.shouldValidateAutopilotExisting(game.GameID, item) {
-			var err error
-			removed, err = s.validateAutopilotExistingVideos(ctx, cf, game, item)
-			if err != nil {
-				log.Printf("WARN web autopilot validation failed for game=%s: %v", game.GameID, err)
-			}
-			item = cf.Items[game.GameID]
-			usedVideoIDs = collectUsedVideoIDs(cf)
-		}
-		if webAutopilotShouldStopForReview(item) {
-			out := s.webGameFromCache(game, cf)
-			return webAutopilotStepResponse{
-				Action:     "needs_review",
-				StopReason: "existing_candidate",
-				Message:    "Autopilot stopped on an existing review candidate.",
-				Game:       &out,
-				Removed:    removed,
-			}, nil
-		}
-		if !webAutopilotNeedsSearch(item) {
+		if resp.Action == "skipped" {
 			continue
 		}
-		resp, err := s.runAutopilotSearch(ctx, game, usedVideoIDs)
-		if removed > 0 {
-			resp.Removed += removed
-			if resp.Message != "" {
-				resp.Message = fmt.Sprintf("Removed %d unavailable cached video(s). %s", removed, resp.Message)
-			}
+		if !needsSearch {
+			return resp, nil
 		}
-		return resp, err
+		return s.runAutopilotSearchForGame(ctx, game, usedVideoIDs, resp.Removed)
 	}
 	return webAutopilotStepResponse{
 		Action:     "done",
 		StopReason: "done",
 		Message:    "No pending games.",
 	}, nil
+}
+
+func (s *WebServer) runAutopilotStepForGame(ctx context.Context, game GameRef, cf *CacheFile) (webAutopilotStepResponse, bool, error) {
+	if isAutopilotFutureGame(game, s.now()) {
+		out := s.webGameFromCache(game, cf)
+		return webAutopilotStepResponse{
+			Action:     "done",
+			StopReason: "future_game",
+			Message:    fmt.Sprintf("Autopilot stopped at future game %s: %s @ %s.", gameDateISO(game), game.AwayTeam, game.HomeTeam),
+			Game:       &out,
+		}, false, nil
+	}
+	item := cf.Items[game.GameID]
+	removed := 0
+	if s.shouldValidateAutopilotExisting(game.GameID, item) {
+		var err error
+		removed, err = s.validateAutopilotExistingVideos(ctx, cf, game, item)
+		if err != nil {
+			log.Printf("WARN web autopilot validation failed for game=%s: %v", game.GameID, err)
+		}
+		item = cf.Items[game.GameID]
+	}
+	if webAutopilotShouldStopForReview(item) {
+		out := s.webGameFromCache(game, cf)
+		return webAutopilotStepResponse{
+			Action:     "needs_review",
+			StopReason: "existing_candidate",
+			Message:    "Autopilot stopped on an existing review candidate.",
+			Game:       &out,
+			Removed:    removed,
+		}, false, nil
+	}
+	if !webAutopilotNeedsSearch(item) {
+		out := s.webGameFromCache(game, cf)
+		return webAutopilotStepResponse{Action: "skipped", Game: &out, Processed: 1}, false, nil
+	}
+	return webAutopilotStepResponse{Removed: removed}, true, nil
+}
+
+func (s *WebServer) runAutopilotSearchForGame(ctx context.Context, game GameRef, usedVideoIDs map[string]bool, removed int) (webAutopilotStepResponse, error) {
+	resp, err := s.runAutopilotSearch(ctx, game, usedVideoIDs)
+	if removed > 0 {
+		resp.Removed += removed
+		if resp.Message != "" {
+			resp.Message = fmt.Sprintf("Removed %d unavailable cached video(s). %s", removed, resp.Message)
+		}
+	}
+	return resp, err
 }
 
 func sortAutopilotGamesByDate(games []GameRef) {

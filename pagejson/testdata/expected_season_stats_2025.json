@@ -923,15 +923,15 @@
           "Retornos KO": "1",
           "KO largo": "25",
           "TD KO": "",
-          "Yds KO": "25",
-          "Prom KO": "25",
+          "Yds retorno KO": "25",
+          "Prom retorno KO": "25",
           "Nombre": "Player AO",
           "Posición": "1",
           "Retornos punt": "",
           "Punt largo": "",
           "TD punt": "",
-          "Yds punt": "",
-          "Prom punt": ""
+          "Yds retorno punt": "",
+          "Prom retorno punt": ""
         },
         {
           "Edad": "24",
@@ -942,15 +942,15 @@
           "Retornos KO": "36",
           "KO largo": "47",
           "TD KO": "",
-          "Yds KO": "965",
-          "Prom KO": "26.80",
+          "Yds retorno KO": "965",
+          "Prom retorno KO": "26.80",
           "Nombre": "Player AG",
           "Posición": "2",
           "Retornos punt": "20",
           "Punt largo": "74",
           "TD punt": "1",
-          "Yds punt": "260",
-          "Prom punt": "13"
+          "Yds retorno punt": "260",
+          "Prom retorno punt": "13"
         },
         {
           "Edad": "28",
@@ -961,15 +961,15 @@
           "Retornos KO": "28",
           "KO largo": "54",
           "TD KO": "",
-          "Yds KO": "726",
-          "Prom KO": "25.90",
+          "Yds retorno KO": "726",
+          "Prom retorno KO": "25.90",
           "Nombre": "Player AS",
           "Posición": "3",
           "Retornos punt": "",
           "Punt largo": "",
           "TD punt": "",
-          "Yds punt": "",
-          "Prom punt": ""
+          "Yds retorno punt": "",
+          "Prom retorno punt": ""
         }
       ]
     },
