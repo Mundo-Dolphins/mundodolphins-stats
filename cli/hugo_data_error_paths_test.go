@@ -2,11 +2,14 @@ package cli
 
 import (
 	"context"
+	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
+	"github.com/Mundo-Dolphins/mundodolphins-stats/hugodata"
 	"github.com/spf13/cobra"
 )
 
@@ -139,5 +142,86 @@ func TestRunGenerateHugoDataRivalsReturnsRangeErrorForExplicitRivalsType(t *test
 
 	if err := runGenerateHugoData(&cobra.Command{}, nil); err == nil {
 		t.Fatal("expected invalid rival range error")
+	}
+}
+
+func writeRivalTestGame(t *testing.T, processedDir string, season int, gameID, oppAbbr, oppName string) {
+	t.Helper()
+	dir := filepath.Join(processedDir, "games", fmt.Sprintf("%d", season))
+	if err := os.MkdirAll(dir, 0755); err != nil {
+		t.Fatalf("MkdirAll failed: %v", err)
+	}
+	body := fmt.Sprintf(`{
+		"schema": {"name": "mundodolphins.pfr.boxscore", "version": "1.1.0"},
+		"game_id": %q,
+		"data": {
+			"week": "1",
+			"scorebox": {
+				"meta": {"date": "Sunday, September 10, %d"},
+				"teams": [
+					{"name": {"content": "Miami Dolphins"}, "abbr": "mia", "score": 21},
+					{"name": {"content": %q}, "abbr": %q, "score": 17}
+				]
+			},
+			"tables": {}
+		}
+	}`, gameID, season, oppName, oppAbbr)
+	if err := os.WriteFile(filepath.Join(dir, gameID+".json"), []byte(body), 0644); err != nil {
+		t.Fatalf("WriteFile failed: %v", err)
+	}
+}
+
+func rivalIndexOpponentCount(t *testing.T, outputDir string) (int, hugodata.RivalIndexRange) {
+	t.Helper()
+	data, err := os.ReadFile(filepath.Join(outputDir, "data", "historical", "rivals", "index.json"))
+	if err != nil {
+		t.Fatalf("read rival index: %v", err)
+	}
+	var doc hugodata.RivalIndexDocument
+	if err := json.Unmarshal(data, &doc); err != nil {
+		t.Fatalf("parse rival index: %v", err)
+	}
+	return len(doc.Data.Rivals), doc.Data.Range
+}
+
+func TestRunGenerateHugoDataSingleYearKeepsFullRivalHistory(t *testing.T) {
+	processedDir := t.TempDir()
+	outputDir := t.TempDir()
+	withHugoDataGlobals(t, processedDir, outputDir)
+
+	writeRivalTestGame(t, processedDir, 2023, "202309100nwe", "nwe", "New England Patriots")
+	writeRivalTestGame(t, processedDir, 2024, "202409080jax", "jax", "Jacksonville Jaguars")
+
+	hugoDataType = "all"
+	hugoYear = 2024
+	if err := runGenerateHugoData(&cobra.Command{}, nil); err != nil {
+		t.Fatalf("runGenerateHugoData: %v", err)
+	}
+
+	count, rng := rivalIndexOpponentCount(t, outputDir)
+	if count != 2 {
+		t.Fatalf("rival index should keep every available season, got %d opponents", count)
+	}
+	if rng.FromSeason != 2023 || rng.ToSeason != 2024 {
+		t.Fatalf("unexpected rival range: %+v", rng)
+	}
+}
+
+func TestRunGenerateHugoDataRivalsTypeIgnoresSingleYear(t *testing.T) {
+	processedDir := t.TempDir()
+	outputDir := t.TempDir()
+	withHugoDataGlobals(t, processedDir, outputDir)
+
+	writeRivalTestGame(t, processedDir, 2023, "202309100nwe", "nwe", "New England Patriots")
+	writeRivalTestGame(t, processedDir, 2024, "202409080jax", "jax", "Jacksonville Jaguars")
+
+	hugoDataType = "rivals"
+	hugoYear = 2024
+	if err := runGenerateHugoData(&cobra.Command{}, nil); err != nil {
+		t.Fatalf("runGenerateHugoData: %v", err)
+	}
+
+	if count, _ := rivalIndexOpponentCount(t, outputDir); count != 2 {
+		t.Fatalf("--year must not narrow the rival index, got %d opponents", count)
 	}
 }

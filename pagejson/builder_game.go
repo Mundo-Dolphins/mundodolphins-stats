@@ -497,11 +497,13 @@ func (g *GameBuilder) buildEquiposSection(page *SectionedPage, env boxscore.Boxs
 			fieldLabel("points_label"): team.Score,
 			fieldLabel("record_label"): team.Record,
 		}
+		teamStats := map[string]string{}
 		if stats := teamStatsBySide[abbrToSide[side]]; len(stats) > 0 {
-			teamObj[fieldLabel("statistics")] = mergeStringStats(stats, footballDBTeamStats[abbrToSide[side]], gamebookTeamStats[abbrToSide[side]])
+			teamStats = mergeStringStats(stats, footballDBTeamStats[abbrToSide[side]], gamebookTeamStats[abbrToSide[side]])
 		} else {
-			teamObj[fieldLabel("statistics")] = mergeStringStats(nil, footballDBTeamStats[abbrToSide[side]], gamebookTeamStats[abbrToSide[side]])
+			teamStats = mergeStringStats(nil, footballDBTeamStats[abbrToSide[side]], gamebookTeamStats[abbrToSide[side]])
 		}
+		teamObj[fieldLabel("statistics")] = translateTeamStatLabels(teamStats)
 		offenseRows := mergePlayerStatRows(
 			filterPlayerTableByTeam("player_offense", env.Data.Tables["player_offense"], teamCode),
 			footballDBPlayers[abbrToSide[side]][sectionTitle("offensive")],
@@ -944,7 +946,7 @@ func gameTypeFromWeek(week string) string {
 }
 
 func gameStatusFromEnvelope(env boxscore.BoxscoreEnvelope) string {
-	if env.Data.Scorebox != nil && len(env.Data.Scorebox.Teams) >= 2 {
+	if boxscore.HasGameResult(env) {
 		return "final"
 	}
 	return "scheduled"

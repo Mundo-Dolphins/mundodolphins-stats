@@ -98,7 +98,7 @@ func TestGameBuilder_UsesGamebookTeamStatsAndSnapCountsAsFallback(t *testing.T) 
 	teams := page.Sections["Equipos"].(map[string]interface{})
 	dolphins := teams["Miami Dolphins"].(map[string]interface{})
 	stats := dolphins["Estadísticas"].(map[string]string)
-	if stats["TOTAL FIRST DOWNS"] != "19" {
+	if stats["Primeros downs totales"] != "19" {
 		t.Fatalf("gamebook team stats fallback = %+v", stats)
 	}
 
@@ -625,5 +625,18 @@ func TestNFLComCellTextHandlesNestedCells(t *testing.T) {
 	})
 	if got != "Jaylen Waddle" {
 		t.Fatalf("nflcomCellText nested = %q, want Jaylen Waddle", got)
+	}
+}
+
+func TestGameStatusDistinguishesPreviewFromScorelessResult(t *testing.T) {
+	env := boxscore.BoxscoreEnvelope{Data: boxscore.BoxscoreData{Scorebox: &boxscore.Scorebox{
+		Teams: []boxscore.ScoreboxTeam{{Name: &boxscore.LinkContent{Content: "Miami Dolphins"}}, {Name: &boxscore.LinkContent{Content: "New York Jets"}}},
+	}}}
+	if got := gameStatusFromEnvelope(env); got != "scheduled" {
+		t.Fatalf("preview status = %s", got)
+	}
+	env.Data.Linescore = &boxscore.Linescore{}
+	if got := gameStatusFromEnvelope(env); got != "final" {
+		t.Fatalf("scoreless result status = %s", got)
 	}
 }

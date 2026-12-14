@@ -283,7 +283,7 @@ func (b *RivalIndexBuilder) BuildFromDir(fromSeason, toSeason int) (*RivalIndexD
 }
 
 func (b *RivalIndexBuilder) summarizeGame(env boxscore.BoxscoreEnvelope) (RivalGameSummary, RivalTeamRef, bool) {
-	if env.Data.Scorebox == nil || len(env.Data.Scorebox.Teams) < 2 {
+	if !boxscore.HasGameResult(env) {
 		return RivalGameSummary{}, RivalTeamRef{}, false
 	}
 
