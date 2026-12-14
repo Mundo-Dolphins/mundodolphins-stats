@@ -385,3 +385,19 @@ func TestBuildResumenSection_FallsBackWhenMainInfoIsEmpty(t *testing.T) {
 		t.Errorf("Estadio = %q", row.Get("Estadio"))
 	}
 }
+
+func TestSeasonScheduleRowPreviewStatus(t *testing.T) {
+	row := map[string]interface{}{
+		"week_num": "7", "game_location": "@", "opp": "New York Jets",
+		"boxscore_word": map[string]interface{}{"content": "preview", "link": "/boxscores/202610250nyj.htm"},
+	}
+	game, ok := seasonGameLinkFromMainGamesRow(row)
+	if !ok || game.Status != "scheduled" {
+		t.Fatalf("preview = %+v, ok = %t", game, ok)
+	}
+	row["game_outcome"] = "T"
+	game, ok = seasonGameLinkFromMainGamesRow(row)
+	if !ok || game.Status != "final" {
+		t.Fatalf("completed game = %+v, ok = %t", game, ok)
+	}
+}

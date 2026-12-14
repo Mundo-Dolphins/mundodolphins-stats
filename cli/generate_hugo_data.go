@@ -4,7 +4,9 @@ import (
 	"context"
 	"fmt"
 	"log"
+	"os"
 	"path/filepath"
+	"strconv"
 
 	"github.com/Mundo-Dolphins/mundodolphins-stats/hugodata"
 	"github.com/Mundo-Dolphins/mundodolphins-stats/util"
@@ -106,7 +108,8 @@ func runGenerateHugoData(cmd *cobra.Command, args []string) error {
 	}
 
 	if hugoDataType == "all" || hugoDataType == "rivals" {
-		if err := generateHugoDataForRivals(ctx, fromYear, toYear); err != nil {
+		rivalFrom, rivalTo := rivalSeasonRange(fromYear, toYear)
+		if err := generateHugoDataForRivals(ctx, rivalFrom, rivalTo); err != nil {
 			if hugoDataType == "rivals" {
 				return err
 			}
@@ -229,6 +232,41 @@ func generateHugoDataForGame(ctx context.Context, gameID string) error {
 
 	log.Printf("Generated Hugo game data for %s (season %d)", gameID, season)
 	return nil
+}
+
+// rivalSeasonRange returns the seasons used for the rival index. The index is a
+// single all-time aggregate, so narrowing it to --year (or to the range of a
+// partial run) would overwrite the full history with a handful of games.
+// "all" therefore covers every season found under <processed-dir>/games, and
+// "rivals" honours --from-year/--to-year but ignores --year.
+func rivalSeasonRange(fromYear, toYear int) (int, int) {
+	if hugoDataType == "rivals" {
+		if hugoYear > 0 {
+			return hugoFromYear, hugoToYear
+		}
+		return fromYear, toYear
+	}
+	entries, err := os.ReadDir(filepath.Join(hugoProcessedDir, "games"))
+	if err != nil {
+		return fromYear, toYear
+	}
+	first, last := 0, 0
+	for _, entry := range entries {
+		season, err := strconv.Atoi(entry.Name())
+		if !entry.IsDir() || err != nil {
+			continue
+		}
+		if first == 0 || season < first {
+			first = season
+		}
+		if season > last {
+			last = season
+		}
+	}
+	if first == 0 {
+		return fromYear, toYear
+	}
+	return first, last
 }
 
 func generateHugoDataForRivals(ctx context.Context, fromYear, toYear int) error {

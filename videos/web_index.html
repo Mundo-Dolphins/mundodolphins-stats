@@ -42,7 +42,7 @@
 <body>
   <header>
     <div><strong>Videos Discovery</strong> <span class="meta">{{.CacheFile}}</span></div>
-    <div class="row"><button id="autopilot-start" class="primary" onclick="startAutopilot()">Autopilot</button><button id="autopilot-stop" onclick="stopAutopilot()" disabled>Stop</button><button onclick="resetReviewProgress()">Reset progress</button><button onclick="loadGames()">Refresh</button></div>
+    <div class="row"><button id="autopilot-start" class="primary" onclick="startAutopilot()">Autopilot</button><button id="autopilot-stop" onclick="stopAutopilot()" disabled>Stop</button><button id="autopilot-reset" onclick="resetReviewProgress()">Reset progress</button><button onclick="loadGames()">Refresh</button></div>
   </header>
   <main>
     <aside>
@@ -62,6 +62,7 @@
     let autopilotRunning = false;
     let autopilotStopRequested = false;
     let autopilotPausedForReview = false;
+    let autopilotCursorReset = false;
     let autopilotStats = {processed: 0, approved: 0, none: 0, removed: 0};
     let visibleCandidateCount = 0;
     let detailMessage = '';
@@ -181,6 +182,7 @@
           if (gameID) reviewedThisSession.add(gameID);
         });
         restoredSelectedGameID = progress.selectedGameID || '';
+        autopilotCursorReset = progress.autopilotCursorReset === true;
       } catch {}
     }
     function saveReviewProgress() {
@@ -188,6 +190,7 @@
         localStorage.setItem(reviewProgressKey, JSON.stringify({
           reviewed: Array.from(reviewedThisSession),
           selectedGameID: selected && selected.game ? selected.game.GameID : '',
+          autopilotCursorReset,
           savedAt: new Date().toISOString()
         }));
       } catch {}
@@ -195,23 +198,28 @@
     function renderAutopilotControls() {
       const start = document.getElementById('autopilot-start');
       const stop = document.getElementById('autopilot-stop');
+      const reset = document.getElementById('autopilot-reset');
       if (start) {
         start.disabled = autopilotRunning || searchInFlight || searchState.status === 'loading';
         start.textContent = autopilotPausedForReview ? 'Resume Autopilot' : 'Autopilot';
       }
       if (stop) stop.disabled = !autopilotRunning;
+      if (reset) reset.disabled = autopilotRunning || searchInFlight || searchState.status === 'loading';
     }
     function resetReviewProgress() {
-      if (autopilotRunning) return;
+      if (autopilotRunning || searchInFlight || searchState.status === 'loading') return;
       autopilotPausedForReview = false;
       reviewedThisSession.clear();
       autoSearchAttempted.clear();
+      autopilotCursorReset = true;
+      candidates = [];
+      searchState = {status: 'idle', message: ''};
+      selected = visibleGames()[0] || null;
       restoredSelectedGameID = selected && selected.game ? selected.game.GameID : '';
-      localStorage.removeItem(reviewProgressKey);
-      detailMessage = 'Review progress reset.';
+      saveReviewProgress();
+      detailMessage = 'Progress cursor reset to the first game. Cached video data was not changed.';
       renderGames();
       renderDetail();
-      maybeAutoSearch();
     }
     async function loadGames() {
       const data = await api('/api/games');
@@ -287,6 +295,7 @@
       return games.find(game => {
         const gameID = game.game && game.game.GameID;
         if (!gameID || reviewedThisSession.has(gameID)) return false;
+        if (autopilotCursorReset) return true;
         return isAutopilotReviewGame(game) || needsAutopilotSearch(game);
       }) || null;
     }
@@ -560,14 +569,37 @@
       renderGames();
       renderDetail();
       try {
+        let skippedSincePaint = 0;
         while (!autopilotStopRequested) {
+          const cursorGame = autopilotCursorReset ? nextAutopilotGame() : null;
           await prepareAutopilotStepDisplay();
-          const data = await api('/api/autopilot/step', {method:'POST'});
+          const stepOptions = cursorGame ? {
+            method:'POST',
+            headers:{'Content-Type':'application/json'},
+            body:JSON.stringify({game_id:cursorGame.game.GameID})
+          } : {method:'POST'};
+          const data = await api('/api/autopilot/step', stepOptions);
           autopilotStats.processed += Number(data.processed || 0);
           autopilotStats.approved += Number(data.auto_approved || 0);
           autopilotStats.none += Number(data.marked_none || 0);
           autopilotStats.removed += Number(data.removed || 0);
           const gameID = data.game && data.game.game ? data.game.game.GameID : '';
+          if (data.action === 'skipped') {
+            if (data.game) selected = data.game;
+            candidates = [];
+            searchState = {status: 'idle', message: ''};
+            if (gameID) reviewedThisSession.add(gameID);
+            detailMessage = autopilotSummary('Already processed') + (selected ? ' ' + gameLabel(selected) : '');
+            saveReviewProgress();
+            skippedSincePaint++;
+            if (skippedSincePaint >= 10) {
+              skippedSincePaint = 0;
+              renderGames();
+              renderDetail();
+              await new Promise(resolve => setTimeout(resolve, 0));
+            }
+            continue;
+          }
           if (data.action === 'approved' || data.action === 'none') {
             if (data.game) selected = data.game;
             candidates = [];
@@ -580,6 +612,7 @@
           }
           if (data.action === 'done') {
             selected = data.game || null;
+            if (data.stop_reason === 'done') autopilotCursorReset = false;
             candidates = [];
             searchState = {status: 'idle', message: ''};
             detailMessage = data.message || autopilotSummary('Done');
