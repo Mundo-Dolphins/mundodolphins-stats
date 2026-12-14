@@ -497,13 +497,11 @@ func (g *GameBuilder) buildEquiposSection(page *SectionedPage, env boxscore.Boxs
 			fieldLabel("points_label"): team.Score,
 			fieldLabel("record_label"): team.Record,
 		}
-		teamStats := map[string]string{}
 		if stats := teamStatsBySide[abbrToSide[side]]; len(stats) > 0 {
-			teamStats = mergeStringStats(stats, footballDBTeamStats[abbrToSide[side]], gamebookTeamStats[abbrToSide[side]])
+			teamObj[fieldLabel("statistics")] = translateTeamStatLabels(mergeStringStats(stats, footballDBTeamStats[abbrToSide[side]], gamebookTeamStats[abbrToSide[side]]))
 		} else {
-			teamStats = mergeStringStats(nil, footballDBTeamStats[abbrToSide[side]], gamebookTeamStats[abbrToSide[side]])
+			teamObj[fieldLabel("statistics")] = translateTeamStatLabels(mergeStringStats(nil, footballDBTeamStats[abbrToSide[side]], gamebookTeamStats[abbrToSide[side]]))
 		}
-		teamObj[fieldLabel("statistics")] = translateTeamStatLabels(teamStats)
 		offenseRows := mergePlayerStatRows(
 			filterPlayerTableByTeam("player_offense", env.Data.Tables["player_offense"], teamCode),
 			footballDBPlayers[abbrToSide[side]][sectionTitle("offensive")],

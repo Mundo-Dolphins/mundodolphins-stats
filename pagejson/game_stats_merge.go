@@ -79,18 +79,6 @@ func mergePlayerStatRows(primary []TableRow, fallbacks ...[]TableRow) []TableRow
 	return out
 }
 
-func cloneTableRows(rows []TableRow) []TableRow {
-	out := make([]TableRow, 0, len(rows))
-	for _, row := range rows {
-		next := NewTableRow()
-		for _, key := range row.Keys() {
-			next.Set(key, row.Get(key))
-		}
-		out = append(out, next)
-	}
-	return out
-}
-
 func fillTableRow(dst *TableRow, src TableRow) {
 	if dst == nil {
 		return
